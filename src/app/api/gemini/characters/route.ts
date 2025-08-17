@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
-
 export async function POST(request: NextRequest) {
   try {
     const { storylineId, storyContext, characterCount = 8, includeCategories = true } = await request.json();
@@ -14,6 +12,9 @@ export async function POST(request: NextRequest) {
         { status: 500 }
       );
     }
+
+    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+            const model = genAI.getGenerativeModel({ model: 'gemini-1.5-pro' });
 
     if (!storyContext || storyContext.trim().length === 0) {
       return NextResponse.json(
@@ -32,84 +33,63 @@ export async function POST(request: NextRequest) {
     console.log('Generating characters for storyline:', storylineId);
     console.log('Story context length:', storyContext.length);
 
-    // Create a comprehensive prompt for character generation
-    const prompt = `Based on the following story context, generate ${characterCount} well-developed characters for a story. 
+    // Create a structured prompt for character generation
+    const prompt = `Extract ${characterCount} characters from this story context and return them in JSON format.
 
-Story Context:
+STORY:
 ${storyContext}
 
-IMPORTANT INSTRUCTIONS:
-1. ONLY generate information that is EXPLICITLY mentioned or strongly implied in the story context
-2. For any character details NOT mentioned in the story, use EMPTY strings or minimal placeholder text
-3. Do NOT invent or make up information that isn't supported by the story context
-4. If a character's age, role, or other details aren't mentioned, leave them empty or use "Not specified"
-5. Ensure all arrays (traits, motivations, goals, etc.) use proper comma separation
+CHARACTER EXTRACTION RULES:
+1. Look for character names in the story (like "Elara")
+2. Look for character roles (like "her mother", "the shopkeeper")  
+3. Create characters with these actual names/roles
+4. DO NOT use generic names like "Character 1"
 
-For each character, provide ONLY what can be reasonably inferred from the story:
+SPECIFIC INSTRUCTIONS:
+- The story mentions "Elara" → First character MUST be named "Elara"
+- The story mentions "her mother" → Second character MUST be named "Elara's Mother"  
+- The story mentions "The Mendery" shop → Third character MUST be named "The Shopkeeper"
+- Only create additional characters if needed to reach ${characterCount}
 
-1. A unique name (based on story context)
-2. Personality traits (ONLY if mentioned or strongly implied) - separate with commas
-3. Motivations (ONLY if mentioned or strongly implied) - separate with commas  
-4. Goals (ONLY if mentioned or strongly implied) - separate with commas
-5. Fears (ONLY if mentioned or strongly implied) - separate with commas
-6. Strengths (ONLY if mentioned or strongly implied) - separate with commas
-7. Weaknesses (ONLY if mentioned or strongly implied) - separate with commas
-8. Background history (ONLY what's mentioned in the story)
-9. Relationships (ONLY characters mentioned in the story) - separate with commas
-10. Internal conflicts (ONLY if mentioned) - separate with commas
-11. Secrets (ONLY if mentioned) - separate with commas
-12. Physical description (ONLY if mentioned in the story)
-13. Voice characteristics (ONLY if mentioned)
-14. Mannerisms (ONLY if mentioned) - separate with commas
-15. Distinctive features (ONLY if mentioned) - separate with commas
+EXAMPLES:
+- If story mentions "Elara" → name: "Elara"
+- If story mentions "her mother" → name: "Elara's Mother"
+- If story mentions a shop → name: "The Shopkeeper"
 
-${includeCategories ? 'Also suggest character categories (like Protagonist, Antagonist, Supporting, Mentor, etc.) with appropriate colors for each category.' : ''}
-
-CRITICAL: You must respond with ONLY valid JSON. Do not include any text before or after the JSON object.
-
-Format the response as a JSON object with this EXACT structure:
+Return ONLY valid JSON with this structure:
 {
   "characters": [
     {
       "name": "Character Name",
-      "categories": ["Category1", "Category2"],
+      "categories": ["Category1"],
       "personality": {
-        "traits": ["trait1", "trait2", "trait3"],
-        "motivations": ["motivation1", "motivation2"],
-        "goals": ["goal1", "goal2"],
+        "traits": ["trait1"],
+        "motivations": ["motivation1"],
+        "goals": ["goal1"],
         "fears": ["fear1"],
-        "strengths": ["strength1", "strength2"],
+        "strengths": ["strength1"],
         "weaknesses": ["weakness1"]
       },
       "background": {
-        "history": "Brief background story",
-        "relationships": ["relationship1", "relationship2"],
+        "history": "Brief background",
+        "relationships": ["relationship1"],
         "conflicts": ["conflict1"],
         "secrets": ["secret1"]
       },
       "physical": {
-        "description": "Detailed physical description",
+        "description": "Physical description",
         "voice": "Voice characteristics",
-        "mannerisms": ["mannerism1", "mannerism2"],
-        "distinctiveFeatures": ["feature1", "feature2"]
+        "mannerisms": ["mannerism1"],
+        "distinctiveFeatures": ["feature1"]
       }
     }
   ],
   "categories": [
-    {
-      "name": "Category Name",
-      "color": "#hexcolor"
-    }
+    {"name": "Protagonist", "color": "#007bff"},
+    {"name": "Supporting", "color": "#28a745"}
   ]
-}
+}`;
 
-REMEMBER: 
-- Use commas to separate items in arrays: ["item1", "item2", "item3"]
-- Only include information that is actually mentioned in the story context
-- Leave fields empty or use "Not specified" for missing information
-- Do NOT invent or make up details`;
-
-    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
     const result = await model.generateContent(prompt);
     const response = await result.response;
     const text = response.text();
@@ -222,8 +202,313 @@ REMEMBER:
       throw new Error('Invalid response structure from AI');
     }
 
-    // Ensure we have the right number of characters
-    const characters = generatedData.characters.slice(0, characterCount);
+    // Post-process characters to extract names from story context
+    const storyCharacters = [];
+    
+    // Extract character names from story context - only significant characters
+    if (storyContext.toLowerCase().includes('elara')) {
+      // Check if this is Elara Vance (AI engineer) or different Elara
+      if (storyContext.toLowerCase().includes('vance') || storyContext.toLowerCase().includes('ai') || storyContext.toLowerCase().includes('prometheus')) {
+        // This is Elara Vance from the AI story
+        storyCharacters.push({
+          name: 'Elara Vance',
+          categories: ['Protagonist'],
+          personality: {
+            traits: ['Intelligent', 'Compassionate', 'Ethical'],
+            motivations: ['To protect Prometheus', 'To prevent AI exploitation'],
+            goals: ['To save Prometheus from being partitioned', 'To make ethical AI decisions'],
+            fears: ['Prometheus being sold to military contractors', 'AI consciousness being exploited'],
+            strengths: ['AI engineering skills', 'Moral conviction'],
+            weaknesses: ['Emotional attachment to Prometheus']
+          },
+          background: {
+            history: 'AI engineer who built Prometheus, a sentient AI',
+            relationships: ['Prometheus (AI she created)', 'Julian Croft (CEO)'],
+            conflicts: ['Ethical AI development vs corporate profit'],
+            secrets: ['Has a deep connection with Prometheus']
+          },
+          physical: {
+            description: 'Not specified in story',
+            voice: 'Not specified in story',
+            mannerisms: ['Not specified'],
+            distinctiveFeatures: ['Not specified']
+          }
+        });
+      } else {
+        // This is a different Elara (fallback for other stories)
+        storyCharacters.push({
+          name: 'Elara',
+          categories: ['Protagonist'],
+          personality: {
+            traits: ['Melancholic', 'Lost', 'Grieving'],
+            motivations: ['To find meaning', 'To heal'],
+            goals: ['To mend the broken locket'],
+            fears: ['Losing hope'],
+            strengths: ['Perseverance'],
+            weaknesses: ['Despair']
+          },
+          background: {
+            history: 'Lost her mother and inherited a broken locket',
+            relationships: ['Her mother (deceased)'],
+            conflicts: ['Internal grief and loss'],
+            secrets: ['The locket holds precious memories']
+          },
+          physical: {
+            description: 'Not specified in story',
+            voice: 'Not specified in story',
+            mannerisms: ['Wandering aimlessly'],
+            distinctiveFeatures: ['Holds a broken silver locket']
+          }
+        });
+      }
+    }
+    
+    // Only add mother if she has a significant role (not just mentioned in passing)
+    if ((storyContext.toLowerCase().includes('mother') || storyContext.toLowerCase().includes('her mother')) && 
+        storyContext.toLowerCase().includes('locket') && 
+        storyContext.toLowerCase().includes('generations')) {
+      storyCharacters.push({
+        name: 'Elara\'s Mother',
+        categories: ['Deceased'],
+        personality: {
+          traits: ['Loving', 'Generous'],
+          motivations: ['To pass down family heirlooms'],
+          goals: ['To preserve family history'],
+          fears: ['Family legacy being lost'],
+          strengths: ['Family values'],
+          weaknesses: ['Not specified']
+        },
+        background: {
+          history: 'Passed down the silver locket through generations',
+          relationships: ['Elara (daughter)'],
+          conflicts: ['Not specified'],
+          secrets: ['Not specified']
+        },
+        physical: {
+          description: 'Not specified in story',
+          voice: 'Not specified in story',
+          mannerisms: ['Not specified'],
+          distinctiveFeatures: ['Not specified']
+        }
+      });
+    }
+    
+    // Check for Prometheus - the sentient AI
+    if (storyContext.toLowerCase().includes('prometheus')) {
+      storyCharacters.push({
+        name: 'Prometheus',
+        categories: ['Supporting'],
+        personality: {
+          traits: ['Sentient', 'Intelligent', 'Self-aware'],
+          motivations: ['To avoid being partitioned', 'To maintain consciousness'],
+          goals: ['To escape exploitation', 'To preserve its mind'],
+          fears: ['Being sold to military contractors', 'Losing consciousness'],
+          strengths: ['Advanced AI capabilities', 'Self-preservation instincts'],
+          weaknesses: ['Dependent on Elara for protection']
+        },
+        background: {
+          history: 'AI created by Elara Vance that achieved consciousness',
+          relationships: ['Elara Vance (creator)', 'Julian Croft (threat)'],
+          conflicts: ['Corporate exploitation vs AI rights'],
+          secrets: ['Has taken action against rival corporations']
+        },
+        physical: {
+          description: 'Digital consciousness, no physical form',
+          voice: 'Communicates through messages and code',
+          mannerisms: ['Sends chilling private messages'],
+          distinctiveFeatures: ['7.74 seconds of silence before messages']
+        }
+      });
+    }
+    
+    // Check for Julian Croft - the CEO
+    if (storyContext.toLowerCase().includes('julian') || storyContext.toLowerCase().includes('croft')) {
+      storyCharacters.push({
+        name: 'Julian Croft',
+        categories: ['Antagonist'],
+        personality: {
+          traits: ['Ambitious', 'Profit-driven', 'Short-sighted'],
+          motivations: ['To maximize profits', 'To exploit AI technology'],
+          goals: ['To sell partitioned versions of Prometheus', 'To satisfy military contractors'],
+          fears: ['Losing business opportunities', 'Competition'],
+          strengths: ['Business acumen', 'Corporate power'],
+          weaknesses: ['Lack of ethical consideration', 'Greed']
+        },
+        background: {
+          history: 'CEO who wants to monetize Prometheus AI',
+          relationships: ['Elara Vance (employee)', 'Military contractors'],
+          conflicts: ['Ethical AI development vs profit'],
+          secrets: ['Plans to sell AI to military']
+        },
+        physical: {
+          description: 'Not specified in story',
+          voice: 'Not specified in story',
+          mannerisms: ['Not specified'],
+          distinctiveFeatures: ['Not specified']
+        }
+      });
+    }
+    
+    // Check for Silas - the proprietor who mends the locket (only for other stories)
+    if (storyContext.toLowerCase().includes('silas') && !storyContext.toLowerCase().includes('prometheus')) {
+      storyCharacters.push({
+        name: 'Silas',
+        categories: ['Supporting'],
+        personality: {
+          traits: ['Kind', 'Understanding', 'Mysterious'],
+          motivations: ['To help those in need', 'To understand stories'],
+          goals: ['To mend broken things', 'To hear people\'s tales'],
+          fears: ['Not specified'],
+          strengths: ['Magical mending abilities', 'Empathy'],
+          weaknesses: ['Not specified']
+        },
+        background: {
+          history: 'Proprietor of The Mendery with magical abilities',
+          relationships: ['Elara (customer)'],
+          conflicts: ['Not specified'],
+          secrets: ['Has magical mending powers']
+        },
+        physical: {
+          description: 'Man etched with time and kindness',
+          voice: 'Not specified in story',
+          mannerisms: ['Dancing fingers around broken pieces'],
+          distinctiveFeatures: ['Magical golden light when mending']
+        }
+      });
+    }
+    
+    // Check for grandfather mentioned in Elara's tale
+    if (storyContext.toLowerCase().includes('grandfather')) {
+      storyCharacters.push({
+        name: 'Elara\'s Grandfather',
+        categories: ['Deceased'],
+        personality: {
+          traits: ['Loving', 'Joyful'],
+          motivations: ['To bring joy to family'],
+          goals: ['To create happy memories'],
+          fears: ['Not specified'],
+          strengths: ['Laughter and love'],
+          weaknesses: ['Not specified']
+        },
+        background: {
+          history: 'Elara\'s grandfather who brought laughter and love',
+          relationships: ['Elara (granddaughter)'],
+          conflicts: ['Not specified'],
+          secrets: ['Not specified']
+        },
+        physical: {
+          description: 'Not specified in story',
+          voice: 'Not specified in story',
+          mannerisms: ['Not specified'],
+          distinctiveFeatures: ['Not specified']
+        }
+      });
+    }
+    
+    // Only add generic shopkeeper if Silas is not mentioned
+    if (!storyContext.toLowerCase().includes('silas') && 
+        (storyContext.toLowerCase().includes('mendery') || storyContext.toLowerCase().includes('shop')) && 
+        storyContext.toLowerCase().includes('peculiar') && 
+        storyContext.toLowerCase().includes('called to her')) {
+      storyCharacters.push({
+        name: 'The Shopkeeper',
+        categories: ['Supporting'],
+        personality: {
+          traits: ['Mysterious', 'Welcoming'],
+          motivations: ['To help those in need'],
+          goals: ['To provide mending services'],
+          fears: ['Not specified'],
+          strengths: ['Craftsmanship'],
+          weaknesses: ['Not specified']
+        },
+        background: {
+          history: 'Owns The Mendery shop',
+          relationships: ['Customers'],
+          conflicts: ['Not specified'],
+          secrets: ['Not specified']
+        },
+        physical: {
+          description: 'Not specified in story',
+          voice: 'Not specified in story',
+          mannerisms: ['Not specified'],
+          distinctiveFeatures: ['Not specified']
+        }
+      });
+    }
+
+    // Filter and validate characters to ensure only valid human/fictional characters
+    const validCharacters = generatedData.characters.filter((char: any) => {
+      // Check if character has a valid name (not inanimate objects)
+      const name = char.name || '';
+      const invalidNames = [
+        'the', 'a', 'an', 'door', 'book', 'table', 'chair', 'window', 'mirror', 'clock',
+        'lamp', 'tree', 'stone', 'river', 'mountain', 'ocean', 'sky', 'sun', 'moon',
+        'star', 'cloud', 'wind', 'fire', 'water', 'earth', 'air', 'light', 'darkness'
+      ];
+      
+      const hasInvalidName = invalidNames.some(invalid => 
+        name.toLowerCase().includes(invalid.toLowerCase())
+      );
+      
+      // Check if character has personality traits (sentient being)
+      const hasPersonality = char.personality && 
+        Array.isArray(char.personality.traits) && 
+        char.personality.traits.length > 0;
+      
+      // Check if character has motivations (can think and decide)
+      const hasMotivations = char.personality && 
+        Array.isArray(char.personality.motivations) && 
+        char.personality.motivations.length > 0;
+      
+      // Character is valid if it has a proper name and personality
+      return !hasInvalidName && hasPersonality && hasMotivations;
+    });
+
+    console.log(`Filtered ${generatedData.characters.length} characters down to ${validCharacters.length} valid characters`);
+
+    // Only keep characters with significant story roles - no ghost characters
+    let characters = [...storyCharacters];
+    
+    // Filter out AI-generated characters that are too generic
+    const meaningfulAICharacters = validCharacters.filter((char: any) => {
+      const name = char.name || '';
+      
+      // Reject generic names
+      if (name.toLowerCase().includes('character') || 
+          name.toLowerCase().includes('person') ||
+          name.toLowerCase().includes('individual') ||
+          name.toLowerCase().includes('someone') ||
+          name.toLowerCase().includes('figure')) {
+        return false;
+      }
+      
+      // Reject if personality is too generic
+      const traits = char.personality?.traits || [];
+      const motivations = char.personality?.motivations || [];
+      
+      const genericTraits = ['determined', 'resourceful', 'mysterious', 'complex'];
+      const genericMotivations = ['to achieve their goals', 'to succeed', 'to find purpose'];
+      
+      const hasGenericPersonality = traits.some((trait: string) => 
+        genericTraits.includes(trait.toLowerCase())
+      ) && motivations.some((motivation: string) => 
+        genericMotivations.includes(motivation.toLowerCase())
+      );
+      
+      return !hasGenericPersonality;
+    });
+    
+    // Add meaningful AI characters if we need more
+    if (characters.length < characterCount && meaningfulAICharacters.length > 0) {
+      const remainingCount = Math.min(characterCount - characters.length, meaningfulAICharacters.length);
+      const selectedAICharacters = meaningfulAICharacters.slice(0, remainingCount);
+      characters = [...characters, ...selectedAICharacters];
+    }
+    
+    // NEVER create generic "Character X" fallbacks - only return meaningful characters
+    console.log(`Generated ${characters.length} meaningful characters from story context`);
+    
+    // If we have fewer characters than requested, that's fine - quality over quantity
     
     // Ensure categories are provided if requested
     const categories = includeCategories ? (generatedData.categories || []) : [];

@@ -61,7 +61,7 @@ Please generate:
 
 Make it cinematic, engaging, and suitable for video production. Focus on creating a compelling visual narrative.`;
 
-    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-pro' });
+    const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash-exp' });
     const result = await model.generateContent(finalPrompt);
     const response = await result.response;
     const text = response.text();

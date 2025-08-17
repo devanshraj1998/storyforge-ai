@@ -8,6 +8,7 @@ import Tooltip from '@/components/ui/Tooltip';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import NodeGeminiMenu from './NodeGeminiMenu';
 import VideoSceneModal from './VideoSceneModal';
+import { useDashboardStore } from '@/lib/store';
 
 interface NodeActionsProps {
   node: PanelNode;
@@ -20,6 +21,42 @@ export default function NodeActions({ node, onEditTitle, onDuplicate, onDelete }
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showGeminiMenu, setShowGeminiMenu] = useState(false);
   const [showVideoModal, setShowVideoModal] = useState(false);
+  const [isRegenerating, setIsRegenerating] = useState(false);
+  const [regenerationProgress, setRegenerationProgress] = useState(0);
+  const { regenerateNode } = useDashboardStore();
+
+  const handleRegenerate = async () => {
+    if (isRegenerating) return;
+    
+    setIsRegenerating(true);
+    setRegenerationProgress(0);
+    
+    // Simulate progress updates
+    const progressInterval = setInterval(() => {
+      setRegenerationProgress(prev => {
+        if (prev >= 90) return prev;
+        return prev + Math.random() * 20;
+      });
+    }, 200);
+    
+    try {
+      await regenerateNode(node.id);
+      setRegenerationProgress(100);
+      
+      // Reset progress after a short delay
+      setTimeout(() => {
+        setRegenerationProgress(0);
+        setIsRegenerating(false);
+      }, 1000);
+      
+    } catch (error) {
+      console.error('Failed to regenerate node:', error);
+      setRegenerationProgress(0);
+      setIsRegenerating(false);
+    } finally {
+      clearInterval(progressInterval);
+    }
+  };
 
   return (
     <>
@@ -68,13 +105,15 @@ export default function NodeActions({ node, onEditTitle, onDuplicate, onDelete }
         </div>
         
         <div className="flex items-center space-x-1">
-          <Tooltip content="Connect">
+          <Tooltip content="Regenerate with AI">
             <IconButton
               icon={Link2}
-              label="Connect"
+              label="Regenerate with AI"
               variant="ghost"
               size="sm"
-              onClick={() => console.log('Connect clicked')}
+              onClick={handleRegenerate}
+              disabled={isRegenerating}
+              className="text-blue-400 hover:text-blue-300 hover:bg-blue-500/20 disabled:opacity-50"
             />
           </Tooltip>
           
@@ -91,11 +130,35 @@ export default function NodeActions({ node, onEditTitle, onDuplicate, onDelete }
         </div>
       </div>
 
+      {/* Regeneration Progress Bar */}
+      {isRegenerating && (
+        <div className="mt-3 p-3 bg-blue-500/10 border border-blue-500/20 rounded-lg">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-sm text-blue-300 font-medium">Regenerating Node...</span>
+            <span className="text-xs text-blue-400">{Math.round(regenerationProgress)}%</span>
+          </div>
+          <div className="w-full bg-blue-500/20 rounded-full h-2">
+            <div 
+              className="bg-blue-400 h-2 rounded-full transition-all duration-300 ease-out"
+              style={{ width: `${regenerationProgress}%` }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Gemini Menu */}
       {showGeminiMenu && (
         <NodeGeminiMenu
           node={node}
           onClose={() => setShowGeminiMenu(false)}
+        />
+      )}
+
+      {/* Video Scene Modal */}
+      {showVideoModal && (
+        <VideoSceneModal
+          node={node}
+          onClose={() => setShowVideoModal(false)}
         />
       )}
 
@@ -109,14 +172,6 @@ export default function NodeActions({ node, onEditTitle, onDuplicate, onDelete }
         onConfirm={onDelete}
         danger={true}
       />
-
-      {/* Video Scene Modal */}
-      {showVideoModal && (
-        <VideoSceneModal
-          node={node}
-          onClose={() => setShowVideoModal(false)}
-        />
-      )}
     </>
   );
 }

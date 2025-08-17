@@ -2,29 +2,51 @@
 
 import React, { useState } from 'react';
 import { Plus, Sparkles } from 'lucide-react';
-import { useHomeStore } from '@/lib/store';
+import { useAuthStore } from '@/lib/authStore';
 import { useToast } from '@/components/ui/Toast';
 import { useRouter } from 'next/navigation';
+import { storyService } from '@/lib/firebaseServices';
 
 export default function Hero() {
   const [inputValue, setInputValue] = useState('');
   const [isCreating, setIsCreating] = useState(false);
-  const { createStory } = useHomeStore();
+  const { user } = useAuthStore();
   const { showToast } = useToast();
   const router = useRouter();
 
   const handleCreateStory = async () => {
     if (!inputValue.trim()) return;
     
+    if (!user) {
+      showToast('Please sign in to create a story', 'error');
+      return;
+    }
+    
     setIsCreating(true);
     try {
-      const storyId = await createStory(inputValue.trim(), inputValue.trim());
+      const storyData = {
+        title: inputValue.trim(),
+        summary: inputValue.trim(),
+        content: inputValue.trim(),
+        coverImageUrl: null,
+        coverStatus: 'idle' as const,
+        visibility: 'private' as const
+      };
+
+      console.log('Creating new story in Firebase for user:', user.uid);
+      
+      // Create in Firebase
+      const newStory = await storyService.createStory(user.uid, storyData);
+      
       showToast('Your new story has been created successfully!', 'success');
       setInputValue('');
       
-      // Navigate to the story editor
-      router.push(`/story/${storyId}`);
+      console.log('New story created successfully:', newStory.id);
+      
+      // Navigate to the story dashboard
+      router.push(`/story/${newStory.id}`);
     } catch (error) {
+      console.error('Error creating new story:', error);
       showToast('Failed to create story. Please try again.', 'error');
     } finally {
       setIsCreating(false);

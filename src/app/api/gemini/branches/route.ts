@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ForkOption, StoryContext } from '@/types';
+import { GoogleGenerativeAI } from '@google/generative-ai';
 
 type GenreTemplate = {
   elements: string[];
@@ -21,7 +22,7 @@ export async function POST(request: NextRequest) {
     }
 
     // If Gemini API key is available, use it
-    if (process.env.GOOGLE_API_KEY) {
+    if (process.env.GEMINI_API_KEY) {
       try {
         const geminiOptions = await callGeminiAPI(storyContext, genres);
         return NextResponse.json({ options: geminiOptions });
@@ -46,8 +47,11 @@ export async function POST(request: NextRequest) {
 }
 
 async function callGeminiAPI(storyContext: StoryContext | undefined, genres?: string[]): Promise<ForkOption[]> {
-  const apiKey = process.env.GOOGLE_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error('No Gemini API key available');
+
+  const genAI = new GoogleGenerativeAI(apiKey);
+  const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash-exp' });
 
   const selectedGenres = genres && genres.length > 0 ? genres : ['Sci-Fi', 'Thriller', 'Fantasy', 'Mystery', 'Drama'];
   
@@ -55,26 +59,9 @@ async function callGeminiAPI(storyContext: StoryContext | undefined, genres?: st
   const prompt = buildGeminiPrompt(storyContext, selectedGenres);
   
   try {
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=${apiKey}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        contents: [{
-          parts: [{
-            text: prompt
-          }]
-        }]
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error(`Gemini API error: ${response.status}`);
-    }
-
-    const data = await response.json();
-    const generatedText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    const result = await model.generateContent(prompt);
+    const response = await result.response;
+    const generatedText = response.text();
     
     if (!generatedText) {
       throw new Error('No content generated from Gemini');
@@ -98,40 +85,60 @@ function buildGeminiPrompt(storyContext: StoryContext | undefined, genres: strin
     themes: ['personal growth']
   };
 
-  return `You are a master storyteller creating 5 branching story directions for an existing narrative. 
+  // Enhanced context analysis
+  const sceneCount = context.storyArc.totalScenes;
+  const storyPhase = sceneCount <= 3 ? 'early' : sceneCount <= 6 ? 'middle' : 'late';
+  
+  // Extract key story elements for better continuity
+  const keyElements = context.allScenes
+    .slice(-3) // Last 3 scenes for recent context
+    .map(scene => scene.text.slice(0, 100))
+    .join(' | ');
 
-STORY CONTEXT:
+  return `You are a master storyteller using Gemini 2.0 Pro, creating 5 branching story directions for an existing narrative. Your task is to CONTINUE the story seamlessly, maintaining perfect continuity with what has already been established.
+
+STORY ANALYSIS:
+- Story Phase: ${storyPhase} (${sceneCount} scenes completed)
 - Current Scene: ${context.currentScene}
-- Total Scenes: ${context.storyArc.totalScenes}
+- Recent Context: ${keyElements}
 - Characters: ${context.characters.join(', ')}
 - Setting: ${context.setting}
 - Themes: ${context.themes.join(', ')}
 
-STORY ARC:
+STORY ARC CONTEXT:
 - Beginning: ${context.storyArc.beginning.slice(0, 300)}...
 - Middle: ${context.storyArc.middle.slice(0, 300)}...
 - Current: ${context.storyArc.current.slice(0, 300)}...
 
-REQUIREMENTS:
+CRITICAL REQUIREMENTS:
 1. Generate exactly 5 story directions
-2. Each direction should be in one of these genres: ${genres.join(', ')}
-3. Each direction must CONTINUE from the current scene, not start over
-4. Use the existing characters, setting, and themes
-5. Make each direction substantial (200-300 words) with actual story content
-6. Ensure continuity with the established narrative
+2. Each direction must CONTINUE DIRECTLY from the current scene - do NOT start over or introduce new characters/settings unless they naturally emerge from the current situation
+3. Use ONLY the existing characters: ${context.characters.join(', ')}
+4. Maintain the established setting: ${context.setting}
+5. Each direction should be in one of these genres: ${genres.join(', ')}
+6. Make each direction substantial (200-300 words) with actual story content
+7. Ensure perfect continuity - the reader should feel like this is the natural next chapter, not a new story
+8. Reference specific elements from the current scene to maintain connection
+9. Consider the story phase (${storyPhase}) - early stories build foundation, middle stories develop conflicts, late stories resolve tensions
+
+PROMPT ENGINEERING BEST PRACTICES:
+- Use the "Chain of Thought" approach: think through each direction step by step
+- Maintain consistent tone and style with the existing narrative
+- Create meaningful choices that advance the plot and character development
+- Ensure each direction feels like a natural evolution, not a random tangent
 
 FORMAT YOUR RESPONSE EXACTLY LIKE THIS:
 ===DIRECTION 1===
-TITLE: [Creative title]
+TITLE: [Creative title that relates to the current scene]
 GENRE: [Genre name]
-LOGLINE: [One sentence summary]
-HOOK: [Engaging hook sentence]
-STORY_CHUNK: [200-300 word story continuation that builds on the current scene]
+LOGLINE: [One sentence summary that continues from the current situation]
+HOOK: [Engaging hook that builds on what just happened]
+STORY_CHUNK: [200-300 word story continuation that directly follows from the current scene, using the same characters, setting, and maintaining the established tone and style]
 
 ===DIRECTION 2===
 [Repeat format for all 5 directions]
 
-Focus on creating compelling, genre-appropriate continuations that feel like natural extensions of the existing story.`;
+Remember: You are continuing an existing story, not starting a new one. Every word should feel like the natural next step in the narrative journey. Use Gemini 2.0 Pro's advanced reasoning to create coherent, engaging continuations that honor the established story world.`;
 }
 
 function parseGeminiResponse(response: string, genres: string[]): ForkOption[] {

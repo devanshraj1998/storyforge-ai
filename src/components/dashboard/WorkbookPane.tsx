@@ -32,8 +32,8 @@ const WorkbookPane: React.FC = () => {
         color: `#${Math.floor(Math.random()*16777215).toString(16)}`,
         workbookId: selectedWorkbookId,
         order: workbookStorylines.length + 1,
-        createdAt: new Date(),
-        updatedAt: new Date()
+        createdAt: Date.now(),
+        updatedAt: Date.now()
       };
       addStoryline(newStoryline);
       setNewStorylineName('');

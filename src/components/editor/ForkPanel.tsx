@@ -35,7 +35,7 @@ export default function ForkPanel({ node, onClose, expandedSections, onToggleSec
 
     setIsGenerating(true);
     try {
-      await createFork(node.id, selectedGenres.length > 0 ? selectedGenres : undefined);
+      await createFork(node.id, selectedGenres.length > 0 ? selectedGenres[0] : 'general');
       showToast('Fork created successfully!', 'success');
       onClose();
     } catch (error) {

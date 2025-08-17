@@ -36,6 +36,7 @@ export type PanelNode = {
   order: number;
   storylineId: string | null;
   position: { x: number; y: number };
+  coverImageUrl?: string | null;
 };
 
 export type LinkEdge = {
@@ -89,6 +90,17 @@ export type Character = {
   updatedAt: number;
 };
 
+export type PublishedStory = {
+  id: string;
+  version: string;
+  title: string;
+  content: string;
+  summary: string;
+  wordCount: number;
+  publishedAt: string;
+  storylineId: string;
+};
+
 // Dashboard store (updated with all required properties)
 interface DashboardState {
   nodes: PanelNode[];
@@ -106,6 +118,8 @@ interface DashboardState {
   };
   characters: Character[];
   characterCategories: CharacterCategory[];
+  publishedStories: PublishedStory[];
+  selectedPublishedStory: PublishedStory | null;
   
   // Undo functionality
   history: {
@@ -147,6 +161,17 @@ interface DashboardState {
   deleteCharacterCategory: (id: string) => void;
   generateCharactersWithAI: (storylineId: string) => Promise<void>;
   generateCharacterAvatar: (characterId: string) => Promise<void>;
+  generateSceneCover: (nodeId: string) => Promise<void>;
+  applyCustomPrompt: (nodeId: string, prompt: string) => Promise<void>;
+  createFork: (fromNodeId: string, genre: string) => Promise<void>;
+  
+  // Node Regeneration
+  regenerateNode: (nodeId: string) => Promise<void>;
+  
+  // Story Publishing
+  publishStory: (storylineId: string, wordCountSettings?: { minWordCount: number; maxWordCount: number }) => Promise<void>;
+  addPublishedStory: (story: PublishedStory) => void;
+  setSelectedPublishedStory: (story: PublishedStory | null) => void;
   
   // AI Story Generation
   generateStoryNodesWithAI: (storylineId: string, storySynopsis: string, nodeCount?: number) => Promise<void>;
@@ -187,6 +212,8 @@ export const useDashboardStore = create<DashboardState>()(
       // Character management state
       characters: [],
       characterCategories: [],
+      publishedStories: [],
+      selectedPublishedStory: null,
       
       // Undo functionality
       history: [
@@ -327,7 +354,7 @@ export const useDashboardStore = create<DashboardState>()(
           
           // If no story content exists, create a default context based on storyline name
           if (!storyContext.trim()) {
-            storyContext = `This is a storyline called "${storyline.name}". Since no specific story content has been written yet, please generate characters that would be suitable for a general story in this storyline.`;
+            storyContext = `This is a storyline called "${storyline.name}". Since no specific story content has been written yet, please generate HUMAN CHARACTERS ONLY (protagonists, supporting characters, mentors, etc.) that would be suitable for a general story in this storyline. Focus on people who can think, speak, and drive the narrative forward.`;
           }
           
           const response = await fetch('/api/gemini/characters', {
@@ -452,6 +479,361 @@ export const useDashboardStore = create<DashboardState>()(
           throw error;
         }
       },
+
+      generateSceneCover: async (nodeId: string) => {
+        const { nodes, updateNode } = get();
+        const node = nodes.find(n => n.id === nodeId);
+        if (!node) return;
+        
+        try {
+          const response = await fetch('/api/generate-image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              prompt: `Create a cinematic cover image for a story scene titled "${node.title}". The scene description: ${node.text.slice(0, 200)}. Style: cinematic, dramatic lighting, 16:9 aspect ratio, high quality, storybook illustration style.`,
+              size: '1280x720'
+            })
+          });
+          
+          if (!response.ok) throw new Error('Failed to generate cover image');
+          
+          const { imageUrl } = await response.json();
+          
+          updateNode(nodeId, { coverImageUrl: imageUrl });
+          
+        } catch (error) {
+          console.error('Failed to generate scene cover:', error);
+          throw error;
+        }
+      },
+
+      applyCustomPrompt: async (nodeId: string, prompt: string) => {
+        const { nodes, updateNode } = get();
+        const node = nodes.find(n => n.id === nodeId);
+        if (!node) return;
+        
+        try {
+          const response = await fetch('/api/gemini/text', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              nodeId,
+              prompt,
+              context: node.text
+            })
+          });
+          
+          if (!response.ok) throw new Error('Failed to apply custom prompt');
+          
+          const { generatedText } = await response.json();
+          
+          updateNode(nodeId, { text: generatedText });
+          
+        } catch (error) {
+          console.error('Failed to apply custom prompt:', error);
+          throw error;
+        }
+      },
+
+      createFork: async (fromNodeId: string, genre: string) => {
+        const { nodes, addNode, addEdge, storylines, selectedStorylineId } = get();
+        const fromNode = nodes.find(n => n.id === fromNodeId);
+        if (!fromNode) return;
+        
+        try {
+          // Get the current storyline context
+          const currentStoryline = storylines.find(s => s.id === selectedStorylineId);
+          if (!currentStoryline) {
+            throw new Error('No storyline selected');
+          }
+          
+          // Get all nodes in the current storyline for context
+          const storylineNodes = nodes.filter(n => n.storylineId === selectedStorylineId);
+          
+          // Get characters for this storyline
+          const { characters } = get();
+          const storylineCharacters = characters.filter(c => c.storylineId === selectedStorylineId);
+          const characterNames = storylineCharacters.length > 0 
+            ? storylineCharacters.map(c => c.name)
+            : ['protagonist', 'supporting characters'];
+          
+          // Extract character details for richer context
+          const characterDetails = storylineCharacters.map(char => ({
+            name: char.name,
+            personality: char.personality?.traits?.join(', ') || '',
+            background: char.background?.history || '',
+            role: char.role || 'supporting character'
+          }));
+          
+          // Analyze story themes from existing content
+          const allText = storylineNodes.map(n => n.text).join(' ');
+          const commonThemes = extractThemes(allText);
+          
+          // Build story context from existing nodes
+          const storyContext = {
+            currentScene: fromNode.text,
+            allScenes: storylineNodes.map(n => ({
+              id: n.id,
+              title: n.title,
+              text: n.text,
+              order: n.order,
+              genre: null // PanelNode doesn't have genre property
+            })),
+            storyArc: {
+              beginning: storylineNodes[0]?.text || '',
+              middle: storylineNodes.length > 2 ? storylineNodes[Math.floor(storylineNodes.length / 2)]?.text || '' : '',
+              current: fromNode.text,
+              totalScenes: storylineNodes.length
+            },
+            characters: characterNames,
+            characterDetails: characterDetails,
+            setting: currentStoryline.name || 'this world',
+            themes: commonThemes.length > 0 ? commonThemes : ['personal growth', 'adventure']
+          };
+          
+          const response = await fetch('/api/gemini/branches', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              storyId: selectedStorylineId,
+              sceneId: fromNodeId,
+              genres: [genre],
+              storyContext
+            })
+          });
+          
+          if (!response.ok) {
+            const errorData = await response.json().catch(() => ({}));
+            throw new Error(`Failed to create fork: ${errorData.message || response.statusText}`);
+          }
+          
+          const { options } = await response.json();
+          
+          if (!options || !Array.isArray(options) || options.length === 0) {
+            throw new Error('No fork options generated');
+          }
+          
+          // Create a new node from the first option
+          const selectedOption = options[0];
+          const newNode = {
+            id: `node-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+            text: selectedOption.storyChunk,
+            title: selectedOption.title,
+            storylineId: fromNode.storylineId,
+            position: { x: fromNode.position.x + 200, y: fromNode.position.y + 100 },
+            type: 'panel',
+            order: storylineNodes.length + 1
+          };
+          
+          addNode(newNode);
+          
+          // Add edge connecting the nodes
+          const newEdge = {
+            id: `edge-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+            source: fromNodeId,
+            target: newNode.id,
+            label: `Fork to ${selectedOption.genre}`
+          };
+          addEdge(newEdge);
+          
+        } catch (error) {
+          console.error('Failed to create fork:', error);
+          throw error;
+        }
+      },
+
+      regenerateNode: async (nodeId: string) => {
+        const { nodes, edges, updateNode, storylines, selectedStorylineId, characters } = get();
+        const currentNode = nodes.find(n => n.id === nodeId);
+        if (!currentNode) return;
+
+        try {
+          // Find the source node (node that connects to this one)
+          const incomingEdge = edges.find(e => e.target === nodeId);
+          if (!incomingEdge) {
+            throw new Error('No incoming connection found for this node');
+          }
+
+          const sourceNode = nodes.find(n => n.id === incomingEdge.source);
+          if (!sourceNode) {
+            throw new Error('Source node not found');
+          }
+
+          // Get the current storyline context
+          const currentStoryline = storylines.find(s => s.id === selectedStorylineId);
+          if (!currentStoryline) {
+            throw new Error('No storyline selected');
+          }
+
+          // Get all nodes in the current storyline for context
+          const storylineNodes = nodes.filter(n => n.storylineId === selectedStorylineId);
+          
+          // Get characters for this storyline
+          const storylineCharacters = characters.filter(c => c.storylineId === selectedStorylineId);
+          const characterNames = storylineCharacters.length > 0 
+            ? storylineCharacters.map(c => c.name)
+            : ['protagonist', 'supporting characters'];
+
+          // Extract character details for richer context
+          const characterDetails = storylineCharacters.map(char => ({
+            name: char.name,
+            personality: char.personality?.traits?.join(', ') || '',
+            background: char.background?.history || '',
+            role: char.role || 'supporting character'
+          }));
+
+          // Analyze story themes from existing content
+          const allText = storylineNodes.map(n => n.text).join(' ');
+          const commonThemes = extractThemes(allText);
+
+          // Build story context for regeneration
+          const storyContext = {
+            storylineName: currentStoryline.name,
+            allNodes: storylineNodes.map(n => ({
+              id: n.id,
+              title: n.title,
+              text: n.text,
+              order: n.order
+            })),
+            characters: characterNames,
+            setting: currentStoryline.name || 'this world',
+            themes: commonThemes.length > 0 ? commonThemes : ['personal growth', 'adventure']
+          };
+
+          const response = await fetch('/api/gemini/regenerate-node', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              nodeId,
+              currentNodeContent: currentNode.text,
+              currentNodeTitle: currentNode.title,
+              sourceNodeContent: sourceNode.text,
+              sourceNodeTitle: sourceNode.title,
+              connectionLabel: incomingEdge.label,
+              storyContext
+            })
+          });
+
+          if (!response.ok) {
+            const errorData = await response.json().catch(() => ({}));
+            throw new Error(`Failed to regenerate node: ${errorData.message || response.statusText}`);
+          }
+
+          const { updatedContent, updatedTitle, reasoning } = await response.json();
+
+          // Update the current node with regenerated content
+          updateNode(nodeId, {
+            text: updatedContent,
+            title: updatedTitle
+          });
+
+          console.log('Node regenerated successfully:', { reasoning });
+
+        } catch (error) {
+          console.error('Failed to regenerate node:', error);
+          throw error;
+        }
+      },
+
+      publishStory: async (storylineId: string, wordCountSettings?: { minWordCount: number; maxWordCount: number }) => {
+        const { nodes, edges, storylines, characters } = get();
+        const currentStoryline = storylines.find(s => s.id === storylineId);
+        if (!currentStoryline) {
+          throw new Error('Storyline not found');
+        }
+
+        try {
+          // Get all nodes and edges for this storyline
+          const storylineNodes = nodes.filter(n => n.storylineId === storylineId);
+          const storylineEdges = edges.filter(e => 
+            storylineNodes.some(n => n.id === e.source || n.id === e.target)
+          );
+
+          if (storylineNodes.length === 0) {
+            throw new Error('No nodes found in storyline');
+          }
+
+          // Get characters for this storyline
+          const storylineCharacters = characters.filter(c => c.storylineId === storylineId);
+          const characterNames = storylineCharacters.length > 0 
+            ? storylineCharacters.map(c => c.name)
+            : ['protagonist', 'supporting characters'];
+
+          // Analyze story themes from existing content
+          const allText = storylineNodes.map(n => n.text).join(' ');
+          const commonThemes = extractThemes(allText);
+
+          // Build comprehensive story context for publishing
+          const characterDetails = storylineCharacters.map(char => ({
+            name: char.name,
+            personality: char.personality?.traits?.join(', ') || '',
+            background: char.background?.history || '',
+            role: char.role || 'supporting character',
+            motivations: char.personality?.motivations?.join(', ') || '',
+            goals: char.personality?.goals?.join(', ') || '',
+            fears: char.personality?.fears?.join(', ') || '',
+            relationships: char.background?.relationships?.join(', ') || ''
+          }));
+
+          // Analyze story structure and pacing
+          const storyStructure = {
+            totalScenes: storylineNodes.length,
+            beginning: storylineNodes[0]?.text || '',
+            middle: storylineNodes.length > 2 ? storylineNodes[Math.floor(storylineNodes.length / 2)]?.text || '' : '',
+            ending: storylineNodes[storylineNodes.length - 1]?.text || '',
+            sceneVariety: storylineNodes.map(n => n.title).join(' → ')
+          };
+
+          const storyContext = {
+            storylineName: currentStoryline.name,
+            characters: characterNames,
+            characterDetails: characterDetails,
+            setting: currentStoryline.name || 'this world',
+            themes: commonThemes.length > 0 ? commonThemes : ['personal growth', 'adventure'],
+            storyStructure: storyStructure,
+            totalWordCount: storylineNodes.reduce((total, node) => total + node.text.split(' ').length, 0)
+          };
+
+          const response = await fetch('/api/gemini/publish-story', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              storylineId,
+              nodes: storylineNodes.map(n => ({
+                id: n.id,
+                title: n.title,
+                text: n.text,
+                order: n.order
+              })),
+              edges: storylineEdges,
+              storyContext,
+              wordCountSettings: wordCountSettings || { minWordCount: 800, maxWordCount: 1500 }
+            })
+          });
+
+          if (!response.ok) {
+            const errorData = await response.json().catch(() => ({}));
+            throw new Error(`Failed to publish story: ${errorData.message || response.statusText}`);
+          }
+
+          const { publishedStory } = await response.json();
+
+          // Add to published stories
+          get().addPublishedStory(publishedStory);
+
+          return publishedStory;
+
+        } catch (error) {
+          console.error('Failed to publish story:', error);
+          throw error;
+        }
+      },
+
+      addPublishedStory: (story: PublishedStory) => set((state) => ({
+        publishedStories: [...state.publishedStories, story]
+      })),
+      
+      setSelectedPublishedStory: (story: PublishedStory | null) => set({ selectedPublishedStory: story }),
       
       // AI Story Generation
       generateStoryNodesWithAI: async (storylineId: string, storySynopsis: string, nodeCount?: number) => {
@@ -642,3 +1024,31 @@ export const useHomeStore = create<HomeState>()(
     toggleStoryVisibility: async () => {}
   })
 );
+
+// Helper function to extract themes from story text
+function extractThemes(text: string): string[] {
+  const themeKeywords = {
+    'personal growth': ['growth', 'change', 'learn', 'develop', 'transform', 'evolve'],
+    'adventure': ['adventure', 'journey', 'quest', 'explore', 'discover', 'venture'],
+    'mystery': ['mystery', 'secret', 'clue', 'investigate', 'solve', 'puzzle'],
+    'romance': ['love', 'romance', 'relationship', 'heart', 'passion', 'affection'],
+    'conflict': ['conflict', 'struggle', 'battle', 'fight', 'challenge', 'obstacle'],
+    'friendship': ['friend', 'friendship', 'bond', 'companion', 'ally', 'support'],
+    'family': ['family', 'parent', 'child', 'sibling', 'home', 'heritage'],
+    'redemption': ['redemption', 'forgiveness', 'second chance', 'repent', 'heal'],
+    'power': ['power', 'strength', 'ability', 'control', 'influence', 'authority'],
+    'freedom': ['freedom', 'liberty', 'choice', 'independence', 'escape', 'liberation']
+  };
+
+  const foundThemes: string[] = [];
+  const lowerText = text.toLowerCase();
+
+  for (const [theme, keywords] of Object.entries(themeKeywords)) {
+    const matchCount = keywords.filter(keyword => lowerText.includes(keyword)).length;
+    if (matchCount >= 2) { // Require at least 2 keyword matches
+      foundThemes.push(theme);
+    }
+  }
+
+  return foundThemes.length > 0 ? foundThemes : ['personal growth', 'adventure'];
+}

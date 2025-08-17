@@ -30,37 +30,36 @@ export default function HomePage() {
           console.log(`Loaded ${firebaseStories.length} stories from Firebase`);
         } catch (error) {
           console.error('Error loading stories from Firebase:', error);
-          // Fallback to mock stories if Firebase fails
-          const mockStories = [
-            {
-              id: 'story-1',
-              title: 'The Adventure Begins',
-              summary: 'A tale of courage and discovery',
-              content: 'Once upon a time...',
-              coverImageUrl: null,
-              coverStatus: 'idle' as const,
-              visibility: 'private' as const,
-              updatedAt: Date.now(),
-              createdAt: Date.now()
-            },
-            {
-              id: 'story-2',
-              title: 'Mystery of the Old Library',
-              summary: 'A detective story with supernatural elements',
-              content: 'The old library held many secrets...',
-              coverImageUrl: null,
-              coverStatus: 'idle' as const,
-              visibility: 'public' as const,
-              updatedAt: Date.now() - 86400000, // 1 day ago
-              createdAt: Date.now() - 86400000
-            }
-          ];
-          setStories(mockStories);
+          // Don't fall back to mock stories - show empty state if Firebase fails
+          setStories([]);
         }
       }
     };
 
     loadStoriesFromFirebase();
+  }, [user, authLoading]);
+
+  // Refresh stories when returning to the page (focus event)
+  useEffect(() => {
+    const handleFocus = () => {
+      if (user && !authLoading) {
+        console.log('Page focused, refreshing stories from Firebase');
+        loadStoriesFromFirebase();
+      }
+    };
+
+    const loadStoriesFromFirebase = async () => {
+      try {
+        const firebaseStories = await storyService.getUserStories(user!.uid);
+        setStories(firebaseStories);
+        console.log(`Refreshed ${firebaseStories.length} stories from Firebase`);
+      } catch (error) {
+        console.error('Error refreshing stories from Firebase:', error);
+      }
+    };
+
+    window.addEventListener('focus', handleFocus);
+    return () => window.removeEventListener('focus', handleFocus);
   }, [user, authLoading]);
 
   // Auto-initialize with demo user and stories if not authenticated
@@ -286,12 +285,34 @@ export default function HomePage() {
             <>
               <div className="flex items-center justify-between mb-6">
                 <h2 className="text-2xl font-bold text-white">Your Stories</h2>
-                <button
-                  onClick={createNewStory}
-                  className="px-4 py-2 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white font-medium rounded-lg transition-all duration-200 hover:shadow-lg"
-                >
-                  + Create New Story
-                </button>
+                <div className="flex items-center space-x-3">
+                  <button
+                    onClick={async () => {
+                      if (user) {
+                        try {
+                          const firebaseStories = await storyService.getUserStories(user.uid);
+                          setStories(firebaseStories);
+                          console.log(`Manually refreshed ${firebaseStories.length} stories from Firebase`);
+                        } catch (error) {
+                          console.error('Error manually refreshing stories:', error);
+                        }
+                      }
+                    }}
+                    className="px-4 py-2 bg-gray-600 hover:bg-gray-700 text-white font-medium rounded-lg transition-all duration-200 hover:shadow-lg flex items-center space-x-2"
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    <span>Refresh</span>
+                  </button>
+                  <button
+                    onClick={createNewStory}
+                    className="px-4 py-2 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white font-medium rounded-lg transition-all duration-200 hover:shadow-lg"
+                  >
+                    + Create New Story
+                  </button>
+
+                </div>
               </div>
               <StoriesToolbar />
               <StoryGrid 

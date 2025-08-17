@@ -98,7 +98,7 @@ export default function CharacterManagement({ storylineId }: CharacterManagement
           updates.age = value ? parseInt(value, 10) : undefined;
         } else {
           // For other fields, use type assertion to avoid TypeScript errors
-          (updates as any)[sectionKey] = value;
+          (updates as Record<string, unknown>)[sectionKey] = value;
         }
         updateCharacter(characterId, updates);
       }

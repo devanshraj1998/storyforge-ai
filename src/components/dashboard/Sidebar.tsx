@@ -19,6 +19,7 @@ import StoryGenerationModal from './StoryGenerationModal';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import IconButton from '@/components/ui/IconButton';
 import Tooltip from '@/components/ui/Tooltip';
+import PublishedStories from './PublishedStories';
 
 interface SidebarProps {
   activeTab: 'workbook' | 'characters';
@@ -626,6 +627,17 @@ export default function Sidebar({ activeTab, onTabChange, isOpen = true, onToggl
             </div>
           </div>
         )}
+
+        {/* Published Stories Section - Always Visible */}
+        <div className="border-t border-white/20">
+          <div className="p-4">
+            <h3 className="text-white font-medium mb-3 flex items-center">
+              <BookOpen className="w-4 h-4 mr-2 text-blue-300" />
+              Published Stories
+            </h3>
+            <PublishedStories />
+          </div>
+        </div>
 
         {/* Delete Workbook Confirmation */}
         {showDeleteWorkbook && (

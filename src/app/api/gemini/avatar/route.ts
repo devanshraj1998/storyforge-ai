@@ -36,7 +36,7 @@ The portrait should be:
 
 Please generate an image that represents this character accurately and artistically.`;
 
-    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+    const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash-exp' });
     
     // For now, we'll return a placeholder since Gemini 1.5 Flash might not support image generation
     // In a real implementation, you might want to use a different AI service like DALL-E or Midjourney

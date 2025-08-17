@@ -25,6 +25,7 @@ import CustomEdge from './CustomEdge';
 import { Plus } from 'lucide-react';
 import IconButton from '@/components/ui/IconButton';
 import Tooltip from '@/components/ui/Tooltip';
+import PublishButton from '@/components/home/PublishButton';
 
 const nodeTypes = {
   panelNode: PanelNodeRenderer,
@@ -43,6 +44,7 @@ export default function OverviewCanvas() {
     popover,
     setPopover,
     selectedStorylineId,
+    selectedPublishedStory,
     saveToHistory,
     undo,
     redo,
@@ -256,7 +258,16 @@ export default function OverviewCanvas() {
               }}
             />
           </Tooltip>
+          
+          {/* Publish Button */}
+          {selectedStorylineId && (
+            <PublishButton 
+              storylineId={selectedStorylineId}
+            />
+          )}
         </Panel>
+
+
       </ReactFlow>
 
       <EdgeActionPopover
@@ -266,6 +277,63 @@ export default function OverviewCanvas() {
         fromNodeId={popover.nodeId}
         onClose={() => setPopover({ visible: false, nodeId: null, x: 0, y: 0 })}
       />
+
+      {/* Full-Screen Published Story Overlay */}
+      {selectedPublishedStory && (
+        <div className="fixed inset-0 bg-gradient-to-br from-gray-900 via-blue-900 to-purple-900 z-50 overflow-y-auto">
+          {/* Header */}
+          <div className="sticky top-0 bg-white/95 backdrop-blur-md border-b border-gray-200 shadow-lg z-10">
+            <div className="max-w-4xl mx-auto px-6 py-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h1 className="text-3xl font-bold text-gray-800 mb-2">
+                    {selectedPublishedStory.title}
+                  </h1>
+                  <div className="flex items-center space-x-4 text-sm text-gray-600">
+                    <span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full font-medium">
+                      {selectedPublishedStory.version}
+                    </span>
+                    <span>{selectedPublishedStory.wordCount} words</span>
+                    <span>{new Date(selectedPublishedStory.publishedAt).toLocaleDateString()}</span>
+                  </div>
+                </div>
+                <button
+                  onClick={() => useDashboardStore.getState().setSelectedPublishedStory(null)}
+                  className="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded-lg transition-colors flex items-center space-x-2"
+                >
+                  <span>← Back to Workspace</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Story Content */}
+          <div className="max-w-4xl mx-auto px-6 py-8">
+            <div className="bg-white rounded-xl shadow-2xl p-8">
+              <div className="prose prose-lg max-w-none text-gray-800 leading-relaxed">
+                <div className="whitespace-pre-wrap text-lg leading-8">
+                  {selectedPublishedStory.content}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Footer */}
+          <div className="bg-gray-50 border-t border-gray-200 py-6">
+            <div className="max-w-4xl mx-auto px-6">
+              <div className="flex items-center justify-between text-sm text-gray-600">
+                <span>StoryForge AI - Published Story</span>
+                <button
+                  onClick={() => useDashboardStore.getState().setSelectedPublishedStory(null)}
+                  className="text-blue-600 hover:text-blue-700 underline"
+                >
+                  Return to Workspace
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
